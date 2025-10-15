@@ -1,0 +1,7 @@
+ENTRA_CLIENT_ID=<your-client-id-here>
+ENTRA_CLIENT_SECRET=<your-client-secret-here>
+ENTRA_TENANT_ID=<your-tenant-id-here>
+COOKIE_ENCRYPTION_KEY=<your-cookie-encryption-key-here>
+# Default timezone for task dates/reminders (e.g., Europe/London, Asia/Tokyo, America/New_York)
+# If not set, defaults to Europe/London
+DEFAULT_TIMEZONE=Europe/London
