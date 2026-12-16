@@ -338,6 +338,20 @@ export async function parseRedirectApproval(
 }
 
 /**
+ * Returns a Set-Cookie header value that adds clientId to the signed approved-clients cookie.
+ */
+export async function approvedClientCookie(
+	request: Request,
+	clientId: string,
+	cookieSecret: string,
+): Promise<string> {
+	const existing = (await getApprovedClientsFromCookie(request.headers.get("Cookie"), cookieSecret)) || [];
+	const payload = JSON.stringify(Array.from(new Set([...existing, clientId])));
+	const signature = await signData(await importKey(cookieSecret), payload);
+	return `${COOKIE_NAME}=${signature}.${btoa(payload)}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_IN_SECONDS}`;
+}
+
+/**
  * Sanitizes HTML content to prevent XSS attacks
  */
 function sanitizeHtml(unsafe: string): string {

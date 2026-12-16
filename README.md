@@ -11,6 +11,74 @@ The MCP server (powered by [Cloudflare Workers](https://developers.cloudflare.co
 * Acts as OAuth _Server_ to your MCP clients
 * Acts as OAuth _Client_ to your _real_ OAuth server (in this case, Microsoft Entra ID)
 
+## Mars Brain v0.1
+
+A private, single-user MCP server over Microsoft To Do. Works with any MCP client that supports remote servers with OAuth (Claude, ChatGPT, Cursor): connect to `https://<worker>.workers.dev/mcp`.
+
+### Required configuration
+
+| Name | Where | Value |
+|---|---|---|
+| `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_TENANT_ID`, `COOKIE_ENCRYPTION_KEY` | Cloudflare secrets (unchanged) | existing values |
+| `ALLOWED_USER_ID` | Cloudflare secret, **required** | your Microsoft Graph user id (see below). Unset = nobody can sign in (fails closed) |
+| `DEFAULT_LIST_NAME` | `wrangler.jsonc` vars | `Someday/Maybe` |
+| `DEFAULT_TIMEZONE` | Cloudflare var/secret (optional) | `Pacific/Honolulu` (also the code fallback) |
+| `AUTH_RATE_LIMITER`, `MCP_RATE_LIMITER` | `wrangler.jsonc` ratelimits | 30/min per IP on auth endpoints, 600/min per IP on `/mcp` |
+
+**First-time owner setup / reconnection after upgrading to v0.1**
+1. Deploy. Existing connections stop working (fail closed, and old grants have no refresh token).
+2. Connect from any MCP client and sign in with your Microsoft account. You get a 403 page that shows your Graph user id.
+3. Set it: `npx wrangler secret put ALLOWED_USER_ID` (or Cloudflare dashboard > Worker > Settings > Variables and Secrets, type Secret).
+4. Reconnect in each client (Claude, ChatGPT). Tokens now refresh automatically; you should not need to sign in again unless Microsoft revokes access.
+
+### Lists
+
+| List | Purpose |
+|---|---|
+| Someday/Maybe | Uncommitted captures; default inbox for Siri and MCP |
+| Actions | Committed actions |
+| Projects | Committed multi-step outcomes |
+| Agent Playground | Agent workspace; never a commitment; excluded from reviews and default search |
+
+Lists are resolved by name at call time (never hardcoded). Agents never create lists. `Tasks` and `Groceries` are outside the protocol.
+
+### Tools added or changed in v0.1
+
+- Every task tool takes optional `listId` **or** `listName`; neither = `DEFAULT_LIST_NAME`. Missing/ambiguous lists return an error; no fallback.
+- `getProtocol`: returns `src/protocol.json` (authoritative agent instructions, versioned, with changelog).
+- `searchTasks`: all lists, full pagination, optional text query plus filters (`context`, `maxMinutes`, `energy`, `owner`, `area`, `itemType`, `projectId`, `availableNow`, `dueOnOrBefore`, `listNames`). Excludes completed and Agent Playground unless asked.
+- `appendNote`: timestamped (`[2026-12-16 09:30 HST, agent] ...`), keeps notes and metadata.
+- `completeTask`, `reopenTask`: verified status change.
+- `updateTask`: `clearDueDate`, `clearReminder`, `availableFrom`, `clearAvailableFrom`; `body` replaces only human notes (metadata kept); a reminder time turns the reminder on.
+- `updateMetadata`: read-modify-write of the metadata block, contexts and availableFrom.
+- `moveTask`: copy (all settable fields, checklist steps, linked resources), verify field by field, then delete the original; returns the new taskId and rewrites `projectId`/`dependencies` references elsewhere. Refuses tasks with file attachments. Created date resets.
+- `getProjectActions`: a project's actions with dependency status and next actions.
+- `proposeImprovement`: structured proposal in Agent Playground; refuses near-duplicates (add evidence with `appendNote`).
+- Safety: `deleteTask` needs `confirmTitle` (except an agent's own Agent Playground items); `deleteTodoList` needs `confirmDisplayName` and never deletes core lists.
+- `listTasks` now returns every page (previously only the first), plus a parsed `marsBrain` view per task.
+
+### Metadata convention (v1)
+
+Native fields: deadline = `dueDateTime`, availableFrom = `startDateTime`, notification = `reminderDateTime`, plus `status`, `importance`; contexts = categories prefixed `@`. Everything else lives in one block at the end of the notes:
+
+```
+--- Mars Brain metadata v1 ---
+itemType: action
+projectId: AAMkAD...
+dependencies: AAMkAE..., AAMkAF...
+estimatedMinutes: 20
+energy: low
+--- end Mars Brain metadata ---
+```
+
+Text outside the block is never rewritten by metadata updates. HTML notes are converted to plain text (text and links kept) when metadata is written.
+
+### Tests
+
+- `npm test`: 41 unit tests (metadata, list resolution, pagination, notes, search filters, move verification, proposals, allowlist, auth state helpers, protocol).
+- `npm run type-check`.
+- Local end-to-end harnesses (fake Graph and fake Entra, not committed) exercised every tool and the full OAuth flow; see the v0.1 release notes in the commit message.
+
 ## Getting Started
 
 Clone the repo & install dependencies: `npm install`
@@ -53,7 +121,7 @@ wrangler secret put ENTRA_CLIENT_ID
 wrangler secret put ENTRA_CLIENT_SECRET
 wrangler secret put ENTRA_TENANT_ID  # Use 'common' for multi-tenant, or your specific tenant ID
 wrangler secret put COOKIE_ENCRYPTION_KEY # add any random string here e.g. openssl rand -hex 32
-wrangler secret put DEFAULT_TIMEZONE # optional, defaults to Europe/London
+wrangler secret put DEFAULT_TIMEZONE # optional, defaults to Pacific/Honolulu
 ```
 
 > [!IMPORTANT]
@@ -72,14 +140,9 @@ wrangler secret put DEFAULT_TIMEZONE # optional, defaults to Europe/London
 - Set `DEFAULT_TIMEZONE` to your preferred timezone (e.g., `Asia/Tokyo`, `America/New_York`, `Europe/London`)
 - This timezone is used for all task due dates and reminders unless overridden
 - Users can still specify a different timezone per task if needed
-- If not set, defaults to `Europe/London`
+- If not set, defaults to `Pacific/Honolulu`
 
-**Default List Configuration:**
-- `DEFAULT_LIST_NAME` is set in `wrangler.jsonc` under `vars` (currently `Someday/Maybe`)
-- Task tools (`listTasks`, `getTask`, `createTask`, `updateTask`, `deleteTask`) accept an optional `listId`; when omitted, the signed-in user's list with exactly this name is used
-- An explicit `listId` always overrides the default
-- If no list with that name exists (or several do), the tool returns an error; it never falls back to another list
-- `updateTodoList` and `deleteTodoList` always require an explicit `listId`
+**Default List Configuration:** see "Mars Brain v0.1" above.
 
 #### Set up a KV namespace
 - Create the KV namespace: 
@@ -137,7 +200,7 @@ ENTRA_CLIENT_ID=your_development_azure_ad_client_id
 ENTRA_CLIENT_SECRET=your_development_azure_ad_client_secret
 ENTRA_TENANT_ID=common  # Use 'common' for multi-tenant, or your specific tenant ID
 COOKIE_ENCRYPTION_KEY=any_random_string_here
-DEFAULT_TIMEZONE=Europe/London
+DEFAULT_TIMEZONE=Pacific/Honolulu
 DEFAULT_LIST_NAME=Someday/Maybe
 ```
 
@@ -146,6 +209,9 @@ Run the server locally to make it available at `http://localhost:8789`
 `wrangler dev`
 
 To test the local server, enter `http://localhost:8789/mcp` into Inspector and hit connect. Once you follow the prompts, you'll be able to "List Tools". 
+
+#### Tests
+`npm test` runs unit tests for the pure helpers (default-list resolution, pagination, note appending, search matching, proposal de-duplication, allowlist, protocol.json) with Node's built-in test runner (Node 23+). `npm run type-check` checks the Worker.
 
 #### Using Claude and other MCP Clients
 
@@ -221,7 +287,18 @@ All new integrations should use the `/mcp` endpoint. The SSE endpoint will be re
   - Due date and time
   - Reminder settings
   - Categories
+  - `clearDueDate` / `clearReminder` to remove an existing due date or reminder
+  - Note: `body` replaces all notes; use `appendNote` to keep them
 - **`deleteTask`** - Delete a task from a list
+- **`searchTasks`** - Search tasks across all lists (title, notes, categories), paginated; completed tasks excluded unless `includeCompleted`
+- **`appendNote`** - Append a timestamped note (e.g. `[2026-12-15 10:30 HST] ...`) without touching existing notes
+- **`completeTask`** / **`reopenTask`** - Mark completed / back to notStarted; verifies the status Graph returns
+
+All task tools above (except `searchTasks`) take an optional `listId` that defaults to `DEFAULT_LIST_NAME`.
+
+### Mars Brain Protocol and Evolution
+- **`getProtocol`** - Returns `src/protocol.json`: versioned principles, capture/editing rules, morning/evening review rules, evolution rules and changelog. Edit that file (bump `version`, add a `changelog` entry) to change agent behavior; it ships with the next deploy.
+- **`proposeImprovement`** - Saves a system improvement proposal (8 required fields) as a task in the To Do list "Mars Brain Evolution", creating the list if needed. Refuses near-duplicates of existing proposals unless `allowSimilar=true`. Proposals never change code or deployment; Mars approves.
 
 ### Simple Test Tool
 - **`add`** - Add two numbers (for testing the MCP connection)
@@ -291,12 +368,13 @@ That's it! No scope changes needed in the OAuth flow since `.default` dynamicall
 
 ## Security Notes
 
-- ✅ Client secret is stored as a Cloudflare Workers secret (never exposed to clients)
-- ✅ OAuth state parameter prevents CSRF attacks
-- ✅ HMAC-signed cookies for approval dialog persistence
-- ✅ Access tokens are encrypted in the MCP session token
-- ✅ All communication over HTTPS
-- ✅ Approval dialog shows client information before authorization
+- Single owner: `ALLOWED_USER_ID` (Microsoft Graph user id, never email) is checked before any MCP token is issued, on every `/mcp` and `/sse` request, inside each MCP session, and on every token refresh. Unset = fail closed.
+- OAuth state for the Microsoft redirect is random, one-time, stored server-side (KV, 10 min) and bound to the browser by a `__Host-` cookie; the approval form has a cookie-bound CSRF nonce; pages send `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+- Microsoft refresh tokens live only in the encrypted grant (workers-oauth-provider, AES-GCM keyed per token) and are stripped from MCP session props. MCP access tokens expire 5 minutes before the Graph token; refresh fails closed with `invalid_grant` (client reconnects).
+- Logs never include tokens or task content (only OAuth error codes and Graph user ids).
+- Rate limiting on auth endpoints and `/mcp` (Cloudflare rate limiting binding, no extra subscription).
+- Graph path segments are URL-encoded; task and Agent Playground content is treated as data, not instructions.
+- Known open items: see the security findings in the v0.1 notes (SDK/agents/zod advisories, open dynamic client registration).
 
 ## Troubleshooting
 
@@ -323,7 +401,7 @@ That's it! No scope changes needed in the OAuth flow since `.default` dynamicall
 - Verify that all secrets are set correctly using `wrangler secret list`
 
 ### Timezone issues with tasks
-- Verify DEFAULT_TIMEZONE is set correctly in your secrets
+- Verify DEFAULT_TIMEZONE is set correctly in your secrets (code fallback is `Pacific/Honolulu`)
 - Use standard timezone names (e.g., `America/New_York`, not `EST`)
 - You can override the default timezone per task by specifying it in the tool parameters
 

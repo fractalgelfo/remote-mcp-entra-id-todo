@@ -3,8 +3,10 @@ ENTRA_CLIENT_SECRET=<your-client-secret-here>
 ENTRA_TENANT_ID=<your-tenant-id-here>
 COOKIE_ENCRYPTION_KEY=<your-cookie-encryption-key-here>
 # Default timezone for task dates/reminders (e.g., Europe/London, Asia/Tokyo, America/New_York)
-# If not set, defaults to Europe/London
-DEFAULT_TIMEZONE=Europe/London
+# If not set, defaults to Pacific/Honolulu
+DEFAULT_TIMEZONE=Pacific/Honolulu
 # Default To Do list for task tools when listId is omitted (exact name match).
 # If the list is missing, task tools return an error instead of using another list.
 DEFAULT_LIST_NAME=Someday/Maybe
+# REQUIRED: owner's Microsoft Graph user id (GET /me "id"). Unset = nobody can sign in.
+ALLOWED_USER_ID=<your-graph-user-id>

@@ -19,6 +19,7 @@
 	 * npx wrangler secret put ENTRA_CLIENT_SECRET
 	 * npx wrangler secret put ENTRA_TENANT_ID
 	 * npx wrangler secret put COOKIE_ENCRYPTION_KEY
+	 * npx wrangler secret put ALLOWED_USER_ID   (owner's Microsoft Graph user id; REQUIRED, fails closed)
 	 */
 "keep_vars": true,
 	"vars": {
@@ -45,6 +46,19 @@
 		{
 			"binding": "OAUTH_KV",
 			"id": "7299d2b8eff94db08f68b26e34dd465f"
+		}
+	],
+	// Abuse protection (per client IP, per Cloudflare location). No extra subscription.
+	"ratelimits": [
+		{
+			"name": "AUTH_RATE_LIMITER",
+			"namespace_id": "7101",
+			"simple": { "limit": 30, "period": 60 }
+		},
+		{
+			"name": "MCP_RATE_LIMITER",
+			"namespace_id": "7102",
+			"simple": { "limit": 600, "period": 60 }
 		}
 	],
 	"observability": {

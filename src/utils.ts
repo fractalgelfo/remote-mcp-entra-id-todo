@@ -40,18 +40,38 @@ export function getUpstreamAuthorizeUrl({
 	return upstream.href;
 }
 
+export type UpstreamTokens = {
+	access_token: string;
+	refresh_token?: string;
+	expires_in?: number;
+};
+
+async function postTokenRequest(url: string, body: URLSearchParams): Promise<[UpstreamTokens, null] | [null, Response]> {
+	const resp = await fetch(url, {
+		method: "POST",
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		body: body.toString(),
+	});
+	// Never log the raw response: it can contain tokens. Log only the OAuth error code.
+	const data = (await resp.json().catch(() => ({}))) as Partial<UpstreamTokens> & {
+		error?: string;
+		error_description?: string;
+	};
+	if (!resp.ok || !data.access_token) {
+		console.error(
+			"Token request failed:",
+			resp.status,
+			data.error ?? "unknown_error",
+			(data.error_description ?? "").split("\n")[0].slice(0, 200),
+		);
+		return [null, new Response("Failed to fetch access token", { status: resp.ok ? 400 : 502 })];
+	}
+	return [{ access_token: data.access_token, refresh_token: data.refresh_token, expires_in: Number(data.expires_in) || undefined }, null];
+}
+
 /**
- * Fetches an access token from Microsoft Entra ID token endpoint.
- *
- * @param {Object} options
- * @param {string} options.client_id - The Azure AD application client ID
- * @param {string} options.client_secret - The Azure AD application client secret
- * @param {string} options.code - The authorization code
- * @param {string} options.redirect_uri - The redirect URI
- * @param {string} options.upstream_url - The token endpoint URL
- * @param {string} [options.tenant_id] - The tenant ID (defaults to 'common')
- *
- * @returns {Promise<[string, null] | [null, Response]>} A promise that resolves to an array containing the access token or an error response
+ * Exchanges an authorization code at the Microsoft Entra ID token endpoint.
+ * Returns the access token plus refresh token and lifetime when Entra provides them.
  */
 export async function fetchUpstreamAuthToken({
 	client_id,
@@ -67,45 +87,36 @@ export async function fetchUpstreamAuthToken({
 	redirect_uri: string;
 	client_id: string;
 	tenant_id?: string;
-}): Promise<[string, null] | [null, Response]> {
+}): Promise<[UpstreamTokens, null] | [null, Response]> {
 	if (!code) {
 		return [null, new Response("Missing code", { status: 400 })];
 	}
-
-	// Replace {tenant} in the URL with actual tenant ID
 	const url = upstream_url.replace("{tenant}", tenant_id);
+	return postTokenRequest(
+		url,
+		new URLSearchParams({ client_id, client_secret, code, redirect_uri, grant_type: "authorization_code" }),
+	);
+}
 
-	const body = new URLSearchParams({
-		client_id,
-		client_secret,
-		code,
-		redirect_uri,
-		grant_type: "authorization_code",
-	});
-
-	const resp = await fetch(url, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/x-www-form-urlencoded",
-		},
-		body: body.toString(),
-	});
-
-	if (!resp.ok) {
-		const errorText = await resp.text();
-		console.error("Token exchange failed:", errorText);
-		return [null, new Response("Failed to fetch access token", { status: 500 })];
-	}
-
-	const data = await resp.json() as { access_token?: string; error?: string };
-	const accessToken = data.access_token;
-	
-	if (!accessToken) {
-		console.error("No access token in response:", data);
-		return [null, new Response("Missing access token", { status: 400 })];
-	}
-
-	return [accessToken, null];
+/** Uses an Entra refresh token to get a new access token (Entra may rotate the refresh token). */
+export async function refreshUpstreamToken({
+	client_id,
+	client_secret,
+	refresh_token,
+	scope,
+	tenant_id = "common",
+}: {
+	client_id: string;
+	client_secret: string;
+	refresh_token: string;
+	scope: string;
+	tenant_id?: string;
+}): Promise<[UpstreamTokens, null] | [null, Response]> {
+	const url = `https://login.microsoftonline.com/${tenant_id || "common"}/oauth2/v2.0/token`;
+	return postTokenRequest(
+		url,
+		new URLSearchParams({ client_id, client_secret, refresh_token, scope, grant_type: "refresh_token" }),
+	);
 }
 
 // Context from the auth process, encrypted & stored in the auth token
@@ -116,4 +127,8 @@ export type Props = {
 	mail: string;
 	id: string;
 	accessToken: string;
+	/** Entra refresh token. Kept only in the encrypted grant, stripped from MCP session props. */
+	refreshToken?: string;
+	/** Epoch ms when accessToken expires. */
+	accessTokenExpiresAt?: number;
 };

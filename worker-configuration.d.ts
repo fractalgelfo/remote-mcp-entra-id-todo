@@ -6,4 +6,8 @@ interface Env {
 	ENTRA_TENANT_ID: string;
 	DEFAULT_TIMEZONE?: string;
 	DEFAULT_LIST_NAME?: string;
+	ALLOWED_USER_ID?: string;
+	OAUTH_KV: KVNamespace;
+	AUTH_RATE_LIMITER?: RateLimit;
+	MCP_RATE_LIMITER?: RateLimit;
 }
