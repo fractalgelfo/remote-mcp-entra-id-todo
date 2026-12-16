@@ -20,6 +20,7 @@
 	 * npx wrangler secret put ENTRA_TENANT_ID
 	 * npx wrangler secret put COOKIE_ENCRYPTION_KEY
 	 */
+"keep_vars": true,
 	"migrations": [
 		{
 			"new_sqlite_classes": [
@@ -47,5 +48,5 @@
 	},
 	"dev": {
 		"port": 8789
-	}
+	},
 }
