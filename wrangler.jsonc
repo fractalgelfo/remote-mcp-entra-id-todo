@@ -21,6 +21,10 @@
 	 * npx wrangler secret put COOKIE_ENCRYPTION_KEY
 	 */
 "keep_vars": true,
+	"vars": {
+		// Task tools use this To Do list (exact name match) when listId is omitted.
+		"DEFAULT_LIST_NAME": "Someday/Maybe"
+	},
 	"migrations": [
 		{
 			"new_sqlite_classes": [

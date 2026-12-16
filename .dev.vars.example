@@ -5,3 +5,6 @@ COOKIE_ENCRYPTION_KEY=<your-cookie-encryption-key-here>
 # Default timezone for task dates/reminders (e.g., Europe/London, Asia/Tokyo, America/New_York)
 # If not set, defaults to Europe/London
 DEFAULT_TIMEZONE=Europe/London
+# Default To Do list for task tools when listId is omitted (exact name match).
+# If the list is missing, task tools return an error instead of using another list.
+DEFAULT_LIST_NAME=Someday/Maybe

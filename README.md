@@ -74,6 +74,13 @@ wrangler secret put DEFAULT_TIMEZONE # optional, defaults to Europe/London
 - Users can still specify a different timezone per task if needed
 - If not set, defaults to `Europe/London`
 
+**Default List Configuration:**
+- `DEFAULT_LIST_NAME` is set in `wrangler.jsonc` under `vars` (currently `Someday/Maybe`)
+- Task tools (`listTasks`, `getTask`, `createTask`, `updateTask`, `deleteTask`) accept an optional `listId`; when omitted, the signed-in user's list with exactly this name is used
+- An explicit `listId` always overrides the default
+- If no list with that name exists (or several do), the tool returns an error; it never falls back to another list
+- `updateTodoList` and `deleteTodoList` always require an explicit `listId`
+
 #### Set up a KV namespace
 - Create the KV namespace: 
 `wrangler kv namespace create "OAUTH_KV"`
@@ -131,6 +138,7 @@ ENTRA_CLIENT_SECRET=your_development_azure_ad_client_secret
 ENTRA_TENANT_ID=common  # Use 'common' for multi-tenant, or your specific tenant ID
 COOKIE_ENCRYPTION_KEY=any_random_string_here
 DEFAULT_TIMEZONE=Europe/London
+DEFAULT_LIST_NAME=Someday/Maybe
 ```
 
 #### Develop & Test

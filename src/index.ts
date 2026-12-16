@@ -4,6 +4,14 @@ import { McpAgent } from "agents/mcp";
 import { Client } from "@microsoft/microsoft-graph-client";
 import { z } from "zod";
 import { EntraHandler } from "./entra-handler";
+import {
+	defaultListNote,
+	getDefaultListName,
+	listIdParamDescription,
+	resolveListId,
+	serverInstructions,
+	usedListNote,
+} from "./default-list";
 
 // Context from the auth process, encrypted & stored in the auth token
 // and provided to the DurableMCP as this.props
@@ -17,12 +25,17 @@ type Props = {
 
 export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> {
 	// @ts-expect-error - Type mismatch due to duplicate @modelcontextprotocol/sdk versions in dependency tree
-	server = new McpServer({
-		name: "Microsoft Entra OAuth Todo MCP Server",
-		version: "1.0.0",
-	});
+	server = new McpServer(
+		{
+			name: "Microsoft Entra OAuth Todo MCP Server",
+			version: "1.0.0",
+		},
+		{ instructions: serverInstructions(getDefaultListName(this.env)) },
+	);
 
 	async init() {
+		const defaultListName = getDefaultListName(this.env);
+		const optionalListId = z.string().optional().describe(listIdParamDescription(defaultListName));
 		// Simple test tool
 		this.server.tool(
 			"add",
@@ -148,11 +161,11 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 		// Get tasks from a specific todo list
 		this.server.tool(
 			"listTasks",
-			"Get all tasks from a specific todo list",
+			`Get all tasks from a todo list. ${defaultListNote(defaultListName)}`,
 			{
-				listId: z.string().describe("The ID of the todo list"),
+				listId: optionalListId,
 			},
-			async ({ listId }) => {
+			async ({ listId: listIdArg }) => {
 				const client = Client.init({
 					authProvider: (done) => {
 						done(null, this.props!.accessToken);
@@ -160,6 +173,8 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				});
 
 				try {
+					const resolved = await resolveListId(client, listIdArg, defaultListName);
+					const listId = resolved.listId;
 					const tasks = await client.api(`/me/todo/lists/${listId}/tasks`).get();
 					
 					// Get the user's timezone
@@ -207,6 +222,7 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 					
 					return {
 						content: [
+							{ text: usedListNote(resolved), type: "text" },
 							{
 								text: JSON.stringify(transformedTasks, null, 2),
 								type: "text",
@@ -230,9 +246,9 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 		// Create a new task in a todo list
 		this.server.tool(
 			"createTask",
-			"Create a new task in a specific todo list",
+			`Create a new task in a todo list. ${defaultListNote(defaultListName)}`,
 			{
-				listId: z.string().describe("The ID of the todo list"),
+				listId: optionalListId,
 				title: z.string().describe("The title of the task"),
 				body: z.string().optional().describe("The task body/description"),
 				dueDateTime: z.string().optional().describe("Due date in ISO format (e.g., 2025-01-15T00:00:00 or 2025-01-15T16:00:00)"),
@@ -242,7 +258,7 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				categories: z.array(z.string()).optional().describe("Categories/tags for the task"),
 				timeZone: z.string().optional().nullable().describe("Time zone for dates. If not specified, set to null to use server default. Examples: 'Europe/London', 'America/New_York', 'Asia/Tokyo'"),
 			},
-			async ({ listId, title, body, dueDateTime, reminderDateTime, isReminderOn, importance, categories, timeZone }) => {
+			async ({ listId: listIdArg, title, body, dueDateTime, reminderDateTime, isReminderOn, importance, categories, timeZone }) => {
 				const effectiveTimeZone = timeZone || this.env.DEFAULT_TIMEZONE || "Europe/London";
 				const client = Client.init({
 					authProvider: (done) => {
@@ -251,6 +267,8 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				});
 
 				try {
+					const resolved = await resolveListId(client, listIdArg, defaultListName);
+					const listId = resolved.listId;
 					const taskData: any = {
 						title,
 						importance,
@@ -288,6 +306,7 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 					const newTask = await client.api(`/me/todo/lists/${listId}/tasks`).post(taskData);
 					return {
 						content: [
+							{ text: usedListNote(resolved), type: "text" },
 							{
 								text: JSON.stringify(newTask, null, 2),
 								type: "text",
@@ -311,9 +330,9 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 		// Update an existing task
 		this.server.tool(
 			"updateTask",
-			"Update an existing task in a todo list",
+			`Update an existing task in a todo list. ${defaultListNote(defaultListName)}`,
 			{
-				listId: z.string().describe("The ID of the todo list"),
+				listId: optionalListId,
 				taskId: z.string().describe("The ID of the task to update"),
 				title: z.string().optional().describe("New title for the task"),
 				body: z.string().optional().describe("New task body/description"),
@@ -325,7 +344,7 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				categories: z.array(z.string()).optional().describe("Categories/tags for the task"),
 				timeZone: z.string().optional().nullable().describe("Time zone for dates. If not specified, set to null to use server default. Examples: 'Europe/London', 'America/New_York', 'Asia/Tokyo'"),
 			},
-			async ({ listId, taskId, title, body, status, importance, dueDateTime, reminderDateTime, isReminderOn, categories, timeZone }) => {
+			async ({ listId: listIdArg, taskId, title, body, status, importance, dueDateTime, reminderDateTime, isReminderOn, categories, timeZone }) => {
 				const effectiveTimeZone = timeZone || this.env.DEFAULT_TIMEZONE || "Europe/London";
 				const client = Client.init({
 					authProvider: (done) => {
@@ -334,6 +353,8 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				});
 
 				try {
+					const resolved = await resolveListId(client, listIdArg, defaultListName);
+					const listId = resolved.listId;
 					const updates: any = {};
 
 					if (title) updates.title = title;
@@ -375,6 +396,7 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 
 					return {
 						content: [
+							{ text: usedListNote(resolved), type: "text" },
 							{
 								text: JSON.stringify(updatedTask, null, 2),
 								type: "text",
@@ -398,12 +420,12 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 		// Delete a task
 		this.server.tool(
 			"deleteTask",
-			"Delete a task from a todo list",
+			`Delete a task from a todo list. ${defaultListNote(defaultListName)}`,
 			{
-				listId: z.string().describe("The ID of the todo list"),
+				listId: optionalListId,
 				taskId: z.string().describe("The ID of the task to delete"),
 			},
-			async ({ listId, taskId }) => {
+			async ({ listId: listIdArg, taskId }) => {
 				const client = Client.init({
 					authProvider: (done) => {
 						done(null, this.props!.accessToken);
@@ -411,11 +433,13 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				});
 
 				try {
+					const resolved = await resolveListId(client, listIdArg, defaultListName);
+					const listId = resolved.listId;
 					await client.api(`/me/todo/lists/${listId}/tasks/${taskId}`).delete();
 					return {
 						content: [
 							{
-								text: `Task ${taskId} successfully deleted from list ${listId}`,
+								text: `Task ${taskId} successfully deleted. ${usedListNote(resolved)}`,
 								type: "text",
 							},
 						],
@@ -437,12 +461,12 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 		// Get a specific task
 		this.server.tool(
 			"getTask",
-			"Get details of a specific task",
+			`Get details of a specific task. ${defaultListNote(defaultListName)}`,
 			{
-				listId: z.string().describe("The ID of the todo list"),
+				listId: optionalListId,
 				taskId: z.string().describe("The ID of the task"),
 			},
-			async ({ listId, taskId }) => {
+			async ({ listId: listIdArg, taskId }) => {
 				const client = Client.init({
 					authProvider: (done) => {
 						done(null, this.props!.accessToken);
@@ -450,9 +474,12 @@ export class EntraIDTodoMCP extends McpAgent<Env, Record<string, never>, Props> 
 				});
 
 				try {
+					const resolved = await resolveListId(client, listIdArg, defaultListName);
+					const listId = resolved.listId;
 					const task = await client.api(`/me/todo/lists/${listId}/tasks/${taskId}`).get();
 					return {
 						content: [
+							{ text: usedListNote(resolved), type: "text" },
 							{
 								text: JSON.stringify(task, null, 2),
 								type: "text",

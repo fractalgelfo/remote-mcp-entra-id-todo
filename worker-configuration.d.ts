@@ -5,4 +5,5 @@ interface Env {
 	ENTRA_CLIENT_SECRET: string;
 	ENTRA_TENANT_ID: string;
 	DEFAULT_TIMEZONE?: string;
+	DEFAULT_LIST_NAME?: string;
 }
